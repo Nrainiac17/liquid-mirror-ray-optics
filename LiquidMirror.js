@@ -39,11 +39,15 @@ import geometry from '../../geometry.js';
  *    light (default: 2.8 % for 5k silicone oil, which is the Fresnel reflectance of n = 1.40) -> the *ghost image*,
  *    focusing at `f_ghost = g / (2 omega^2)` (a pure mirror);
  *  - a reflective vinyl layer, which reflects most of the light (default: 85 % chrome vinyl) -> the *master image*.
+ *  - a reflective vinyl (mylar) layer, which reflects most of the light (default: 85 % chrome vinyl) -> the *master image*.
  *    Its geometry is selected by `vinylMode`:
- *      - `flatBase`: the vinyl is flat on the bottom of the dish and the light is refracted into the oil (index `n`),
- *        reflected by the flat vinyl, and refracted back out (real Snell's law ray tracing). Oil that is thicker at the
- *        rim than at the center is a diverging (plano-concave) lens, and the double pass gives a *virtual* focus of
- *        magnitude `g / (2 (n - 1) omega^2)` below the dish (2.5 x the ghost focal length for n = 1.40).
+ *      - `underOil`: the vinyl lies under the oil, `filmDepth` below the vertex of the oil surface, and its shape is a
+ *        paraboloid whose curvature is `vinylCurvature` times the curvature of the oil surface (0 = flat sheet,
+ *        1 = same curvature as the oil). The light is refracted into the oil (index `n`), reflected by the vinyl,
+ *        and refracted back out (real Snell's law ray tracing). In the thin-oil limit the master focal length is
+ *        `f_master = f_ghost / (n * kappa - (n - 1))` with `f_ghost = g / (2 omega^2)`: a flat sheet (kappa = 0) gives a
+ *        *virtual* focus of magnitude `g / (2 (n - 1) omega^2)`, kappa = (n - 1) / n gives parallel exit rays and
+ *        kappa = 4/7 for n = 1.40 gives a real focus at `g / (2 (n - 1) omega^2)`.
  *      - `floating`: the vinyl floats on the oil and follows the paraboloid (a pure mirror, `f = g / (2 omega^2)`),
  *        lying `filmDepth` below the oil surface.
  * The rest of the light is absorbed. Fresnel losses at the refractions are not modelled separately.
@@ -57,8 +61,10 @@ import geometry from '../../geometry.js';
  * @property {number} diameter - The physical diameter of the dish (distance p1-p2) in meters. Sets the scale.
  * @property {number} gravity - The gravitational acceleration in m/s^2.
  * @property {string} liquid - The liquid preset key (see `LiquidMirror.LIQUIDS`).
- * @property {string} vinylMode - `flatBase` (vinyl flat on the dish bottom, light refracts through the oil) or `floating` (vinyl follows the oil surface).
- * @property {number} filmDepth - Oil depth at the center of the dish above the flat vinyl (`flatBase`), or the depth of the vinyl below the oil surface (`floating`), in meters.
+ * @property {string} vinylMode - `underOil` (vinyl under the oil, light refracts through the oil) or `floating` (vinyl follows the oil surface).
+ * @property {string} vinylShape - Shape of the vinyl sheet when `vinylMode` is `underOil`: `flat` (plano-concave oil lens) or `concave` (concavo-concave oil lens, curvature set by `vinylCurvature`).
+ * @property {number} vinylCurvature - Curvature of a concave vinyl sheet as a fraction of the curvature of the oil surface (0 = flat, 1 = same as the oil). Used when `vinylMode` is `underOil` and `vinylShape` is `concave`.
+ * @property {number} filmDepth - Oil depth at the center of the dish above the vinyl (`underOil`), or the depth of the vinyl below the oil surface (`floating`), in meters.
  * @property {number} vinylReflectivity - The reflectivity of the vinyl layer (0 to 1).
  * @property {boolean} vinylBehindOil - If true, the vinyl only receives the light that was not reflected by the oil surface.
  * @property {boolean} filter - Whether it is a dichroic mirror.
@@ -76,6 +82,11 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
    */
   static LIQUIDS = {
     siliconeOil5k: { name: 'Silicone oil (5k cSt)', reflectivity: 0.028, n: 1.40 },
+    distilledwater: {name: 'Distilled water (0.89 cST)'}, reflectivity: 0.0204, n: 1.333}, 
+    siliconeoil100: {name: 'Silicone Oil (100 cST)', reflectivity: 0.00281, n: 1.402},
+    siliconeOil10k: {name: 'Silicone Oil (10k cST)', reflectivity: 0.00282, n: 1.4035},
+    glycerol100: {name: 'Pure Glycerol (950cST)', reflectivity: 0.00366, n: 1.473}
+    
   };
 
   static DEFAULT_LIQUID = 'siliconeOil5k';
@@ -87,7 +98,9 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
     diameter: 1,
     gravity: 9.81,
     liquid: 'siliconeOil5k',
-    vinylMode: 'flatBase',
+    vinylMode: 'underOil',
+    vinylShape: 'concave',
+    vinylCurvature: 4 / 7,
     filmDepth: 0.003,
     vinylReflectivity: 0.85,
     vinylBehindOil: false,
@@ -113,9 +126,14 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
       { key: 'gravity', type: 'number', label: i18next.t('simulator:sceneObjs.LiquidMirror.gravity') + ' (m/s\u00B2)' },
       { key: 'liquid', type: 'dropdown', label: i18next.t('simulator:sceneObjs.LiquidMirror.liquid'), options: liquidOptions },
       { key: 'vinylMode', type: 'dropdown', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylMode'), options: {
-        flatBase: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.flatBase'),
+        underOil: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.underOil'),
         floating: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.floating'),
       } },
+      { key: 'vinylShape', type: 'dropdown', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShape'), options: {
+        flat: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapes.flat'),
+        concave: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapes.concave'),
+      } },
+      { key: 'vinylCurvature', type: 'number', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylCurvature') },
       { key: 'filmDepth', type: 'number', label: i18next.t('simulator:sceneObjs.LiquidMirror.filmDepth') + ' (m)' },
       { key: 'vinylReflectivity', type: 'number', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylReflectivity') },
       { key: 'vinylBehindOil', type: 'boolean', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylBehindOil') },
@@ -130,6 +148,16 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
   getOilReflectivity() {
     const liquid = LiquidMirror.LIQUIDS[this.liquid] || LiquidMirror.LIQUIDS[LiquidMirror.DEFAULT_LIQUID];
     return liquid.reflectivity;
+  }
+
+  /**
+   * The curvature of the vinyl sheet as a fraction of the curvature of the oil surface (kappa).
+   * 1 if the vinyl floats on the oil (it follows the surface), 0 for a flat sheet, otherwise `vinylCurvature`.
+   */
+  getVinylKappa() {
+    if (this.vinylMode === 'floating') return 1;
+    if (this.vinylShape === 'flat') return 0;
+    return Math.min(1, Math.max(0, this.vinylCurvature));
   }
 
   /** @returns {number} The refractive index of the selected liquid. */
@@ -201,10 +229,11 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
 
   /**
    * Smallest t > tMin where the local ray (px,py)+t(vx,vy) meets `y = a x^2 + c` within the dish (|x| <= x0).
+   * `a` defaults to the curvature of the oil surface.
    * @returns {number|null}
    */
-  intersectLocal(frame, px, py, vx, vy, c, tMin) {
-    const a = frame.a;
+  intersectLocal(frame, px, py, vx, vy, c, tMin, aCoef) {
+    const a = aCoef === undefined ? frame.a : aCoef;
     const A = a * vx * vx;
     const B = 2 * a * px * vx - vy;
     const C = a * px * px + c - py;
@@ -229,8 +258,8 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
   }
 
   /** Reflect a local direction (vx,vy) on the parabola at local abscissa x. */
-  reflectLocal(frame, x, vx, vy) {
-    const nx = -2 * frame.a * x;
+  reflectLocal(frame, x, vx, vy, aCoef) {
+    const nx = -2 * (aCoef === undefined ? frame.a : aCoef) * x;
     const ny = 1;
     const nl = Math.sqrt(nx * nx + ny * ny);
     const unx = nx / nl;
@@ -266,7 +295,7 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
    */
   traceMaster(frame, px, py, vx, vy, tMin) {
     if (this.vinylMode === 'floating') {
-      // The vinyl follows the paraboloid, `depth` below the surface: a pure mirror.
+      // The vinyl floats on the oil and follows the paraboloid, `depth` below the surface: a pure mirror.
       const tv = this.intersectLocal(frame, px, py, vx, vy, -frame.depth, tMin);
       if (tv === null) return null;
       const xv = px + tv * vx;
@@ -277,24 +306,24 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
       return { x: xv + te * r.x, y: yv + te * r.y, dx: r.x, dy: r.y };
     }
 
-    // flatBase: refract into the oil, reflect on the flat vinyl at y = -depth, refract back out.
+    // underOil: refract into the oil, reflect on the vinyl y = kappa a x^2 - depth, refract back out.
     const n = this.getOilIndex();
+    const av = frame.a * this.getVinylKappa();
     const nu = this.surfaceNormalUp(frame, px);
     if (vx * nu.x + vy * nu.y >= 0) return null; // coming from below the surface
     const t = this.refractLocal(vx, vy, nu.x, nu.y, 1 / n);
-    if (!t || !(t.y < 0)) return null;
-    const s = (-frame.depth - py) / t.y;
-    if (!(s > 0)) return null;
-    const xv = px + s * t.x;
-    if (Math.abs(xv) > frame.x0 + 1e-9) return null; // hits the dish wall
-    const rx = t.x;
-    const ry = -t.y; // flat mirror
-    const te = this.intersectLocal(frame, xv, -frame.depth, rx, ry, 0, tMin);
+    if (!t) return null;
+    const sv = this.intersectLocal(frame, px, py, t.x, t.y, -frame.depth, tMin, av);
+    if (sv === null) return null; // hits the dish wall
+    const xv = px + sv * t.x;
+    const yv = py + sv * t.y;
+    const r = this.reflectLocal(frame, xv, t.x, t.y, av);
+    const te = this.intersectLocal(frame, xv, yv, r.x, r.y, 0, tMin);
     if (te === null) return null;
-    const ex = xv + te * rx;
-    const ey = -frame.depth + te * ry;
+    const ex = xv + te * r.x;
+    const ey = yv + te * r.y;
     const nuE = this.surfaceNormalUp(frame, ex);
-    const out = this.refractLocal(rx, ry, -nuE.x, -nuE.y, n);
+    const out = this.refractLocal(r.x, r.y, -nuE.x, -nuE.y, n);
     if (!out) return null; // total internal reflection: treated as lost
     return { x: ex, y: ey, dx: out.x, dy: out.y };
   }
@@ -415,11 +444,25 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
     }, null, true);
 
     objBar.createDropdown(i18next.t('simulator:sceneObjs.LiquidMirror.vinylMode'), this.vinylMode, {
-      flatBase: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.flatBase'),
+      underOil: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.underOil'),
       floating: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.floating'),
     }, function (obj, value) {
       obj.vinylMode = value;
     }, i18next.t('simulator:sceneObjs.LiquidMirror.vinylModeInfo'), true);
+
+    if (this.vinylMode !== 'floating') {
+      objBar.createDropdown(i18next.t('simulator:sceneObjs.LiquidMirror.vinylShape'), this.vinylShape, {
+        flat: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapes.flat'),
+        concave: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapes.concave'),
+      }, function (obj, value) {
+        obj.vinylShape = value;
+      }, i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapeInfo'), true);
+    }
+    if (this.vinylMode !== 'floating' && this.vinylShape !== 'flat') {
+      objBar.createNumber(i18next.t('simulator:sceneObjs.LiquidMirror.vinylCurvature'), 0, 1, 0.005, this.vinylCurvature, function (obj, value) {
+        obj.vinylCurvature = Math.min(1, Math.max(0, value));
+      }, i18next.t('simulator:sceneObjs.LiquidMirror.vinylCurvatureInfo'));
+    }
 
     const fm = this.getGhostFocalLengthMeters();
     const mf = this.getMasterFocusMeters();
@@ -455,11 +498,12 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
   }
 
   /** Sample the surface `y = a x^2 + c` as global points. */
-  sampleCurve(frame, c, n) {
+  sampleCurve(frame, c, n, aCoef) {
+    const a = aCoef === undefined ? frame.a : aCoef;
     const pts = [];
     for (let i = 0; i <= n; i++) {
       const x = -frame.x0 + (2 * frame.x0 * i) / n;
-      pts.push(this.frameToGlobal(frame, x, frame.a * x * x + c));
+      pts.push(this.frameToGlobal(frame, x, a * x * x + c));
     }
     return pts;
   }
@@ -478,10 +522,8 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
     const n = 200;
     const oilPts = this.sampleCurve(frame, 0, n);
     const mirrorWidth = this.scene.theme.mirror.width * ls;
-    const flat = this.vinylMode !== 'floating';
-    const vinylPts = flat
-      ? [this.frameToGlobal(frame, -frame.x0, -frame.depth), this.frameToGlobal(frame, frame.x0, -frame.depth)]
-      : this.sampleCurve(frame, -frame.depth, n);
+    const av = frame.a * this.getVinylKappa();
+    const vinylPts = this.sampleCurve(frame, -frame.depth, n, av);
 
     // Oil body (translucent amber) between the free surface and the vinyl.
     ctx.fillStyle = 'rgba(218,165,32,0.12)';
@@ -498,7 +540,7 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
     ctx.beginPath();
     for (const x of [-frame.x0, frame.x0]) {
       const top = this.frameToGlobal(frame, x, frame.a * x * x);
-      const bottom = this.frameToGlobal(frame, x, -frame.depth);
+      const bottom = this.frameToGlobal(frame, x, av * x * x - frame.depth);
       ctx.moveTo(top.x, top.y);
       ctx.lineTo(bottom.x, bottom.y);
     }
@@ -520,21 +562,25 @@ class LiquidMirror extends LineObjMixin(BaseFilter) {
     for (let i = 1; i < oilPts.length; i++) ctx.lineTo(oilPts[i].x, oilPts[i].y);
     ctx.stroke();
 
+    // Focus points (magenta, as on the Parabolic mirror): filled square = ghost focus (oil surface),
+    // hollow square = master focus (vinyl; below the dish when it is virtual).
+    ctx.fillStyle = 'rgb(255,0,255)';
+    ctx.strokeStyle = 'rgb(255,0,255)';
+    ctx.lineWidth = 1 * ls;
+    if (isFinite(frame.f)) {
+      const focus = this.frameToGlobal(frame, 0, frame.f);
+      ctx.fillRect(focus.x - 1.5 * ls, focus.y - 1.5 * ls, 3 * ls, 3 * ls);
+    }
+    const mf = this.getMasterFocusMeters(frame);
+    if (mf !== null && Math.abs(mf * frame.pxPerM) < 20 * frame.D) {
+      const mp = this.frameToGlobal(frame, 0, mf * frame.pxPerM);
+      ctx.strokeRect(mp.x - 2 * ls, mp.y - 2 * ls, 4 * ls, 4 * ls);
+    }
+
     if (isHovered) {
-      // Vertex (magenta); ghost focus (amber) and master focus (grey, if within a reasonable range); rim points in red.
+      // Vertex (magenta) and rim points (red).
       ctx.fillStyle = 'rgb(255,0,255)';
       ctx.fillRect(frame.vertex.x - 1.5 * ls, frame.vertex.y - 1.5 * ls, 3 * ls, 3 * ls);
-      if (isFinite(frame.f)) {
-        const focus = this.frameToGlobal(frame, 0, frame.f);
-        ctx.fillStyle = 'rgb(218,165,32)';
-        ctx.fillRect(focus.x - 2 * ls, focus.y - 2 * ls, 4 * ls, 4 * ls);
-      }
-      const mf = this.getMasterFocusMeters(frame);
-      if (mf !== null && Math.abs(mf * frame.pxPerM) < 20 * frame.D) {
-        const mp = this.frameToGlobal(frame, 0, mf * frame.pxPerM);
-        ctx.fillStyle = 'rgb(200,200,200)';
-        ctx.fillRect(mp.x - 2 * ls, mp.y - 2 * ls, 4 * ls, 4 * ls);
-      }
       ctx.fillStyle = 'rgb(255,0,0)';
       ctx.fillRect(this.p1.x - 1.5 * ls, this.p1.y - 1.5 * ls, 3 * ls, 3 * ls);
       ctx.fillRect(this.p2.x - 1.5 * ls, this.p2.y - 1.5 * ls, 3 * ls, 3 * ls);

@@ -1,6 +1,6 @@
 diff -ruN a/locales/en/main.json b/locales/en/main.json
---- a/locales/en/main.json	2026-12-07 20:20:25.485958871 +0000
-+++ b/locales/en/main.json	2026-12-07 20:20:25.506545944 +0000
+--- a/locales/en/main.json	2026-12-08 06:11:13.468548363 +0000
++++ b/locales/en/main.json	2026-12-08 06:11:13.733694609 +0000
 @@ -66,6 +66,11 @@
        "description": "A mirror whose shape is a parabola, which is defined by three points.",
        "instruction": "Drag or click the two endpoints to create, then click the vertex."
@@ -14,9 +14,9 @@ diff -ruN a/locales/en/main.json b/locales/en/main.json
        "title": "Ideal curved mirror",
        "description": "The idealized 'curved' mirror which obeys exactly the mirror equation (1/p + 1/q = 1/f). The focal length can be set directly."
 diff -ruN a/locales/en/simulator.json b/locales/en/simulator.json
---- a/locales/en/simulator.json	2026-12-07 20:20:25.485989471 +0000
-+++ b/locales/en/simulator.json	2026-12-07 20:20:25.506570757 +0000
-@@ -249,6 +249,28 @@
+--- a/locales/en/simulator.json	2026-12-08 06:11:13.468989711 +0000
++++ b/locales/en/simulator.json	2026-12-08 06:11:13.733787727 +0000
+@@ -249,6 +249,36 @@
      "ParabolicMirror": {
        "vertex": "Vertex"
      },
@@ -29,12 +29,20 @@ diff -ruN a/locales/en/simulator.json b/locales/en/simulator.json
 +      "liquid": "Liquid",
 +      "vinylMode": "Vinyl",
 +      "vinylModes": {
-+        "flatBase": "Flat base under oil",
-+        "floating": "Floating on oil"
++        "underOil": "Under the oil (light refracts)",
++        "floating": "Floating on the oil"
 +      },
-+      "vinylModeInfo": "Flat base: the vinyl lies flat on the bottom of the dish and the light is refracted through the oil, which gives the master image a virtual focus of magnitude g / (2(n\u22121)\u03C9\u00B2). Floating: the vinyl follows the oil surface and acts as a pure mirror.",
++      "vinylModeInfo": "Under the oil: the vinyl sheet lies below the oil and the light is refracted through the oil before and after reflecting. Floating: the vinyl follows the oil surface and acts as a pure mirror.",
++      "vinylShape": "Vinyl shape",
++      "vinylShapes": {
++        "flat": "Flat (plano-concave oil lens)",
++        "concave": "Concave (concavo-concave oil lens)"
++      },
++      "vinylShapeInfo": "Flat: the vinyl sheet is flat, so the oil forms a plano-concave lens and the master image diverges. Concave: the vinyl sheet is curved like a bowl, so the oil forms a concavo-concave lens; its curvature is set below.",
++      "vinylCurvature": "Vinyl curvature",
++      "vinylCurvatureInfo": "Curvature of the reflective sheet as a fraction of the curvature of the oil surface: 0 is flat, 1 is the same as the oil. A flat sheet makes the master image diverge (virtual focus); about 0.29 makes the master rays parallel; about 0.57 gives a real master focus 2.5 times farther than the ghost focus (for n = 1.40).",
 +      "filmDepth": "Oil depth",
-+      "filmDepthInfo": "Flat base: the oil depth at the center of the dish, above the vinyl. Floating: how far the vinyl lies below the oil surface. In meters.",
++      "filmDepthInfo": "Under the oil: the oil depth at the center of the dish, above the vinyl. Floating: how far the vinyl lies below the oil surface. In meters.",
 +      "vinylReflectivity": "Vinyl reflectivity",
 +      "vinylBehindOil": "Vinyl sees only light not reflected by oil",
 +      "vinylBehindOilInfo": "If off, the vinyl reflects the stated fraction of the incident light. If on, it reflects that fraction of the light that passed the oil surface.",
@@ -46,8 +54,8 @@ diff -ruN a/locales/en/simulator.json b/locales/en/simulator.json
        "transRatio": "Transmission Ratio"
      },
 diff -ruN a/src/app/components/toolbar/ToolsList.vue b/src/app/components/toolbar/ToolsList.vue
---- a/src/app/components/toolbar/ToolsList.vue	2026-12-07 20:20:25.490074584 +0000
-+++ b/src/app/components/toolbar/ToolsList.vue	2026-12-07 20:20:25.510001296 +0000
+--- a/src/app/components/toolbar/ToolsList.vue	2026-12-08 06:11:13.527426604 +0000
++++ b/src/app/components/toolbar/ToolsList.vue	2026-12-08 06:11:13.752120715 +0000
 @@ -78,6 +78,13 @@
        popoverImage="ParabolicMirror.svg"
        :layout="layout"
@@ -64,8 +72,8 @@ diff -ruN a/src/app/components/toolbar/ToolsList.vue b/src/app/components/toolba
      <ToolItem
 diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirror/LiquidMirror.js
 --- a/src/core/sceneObjs/mirror/LiquidMirror.js	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/core/sceneObjs/mirror/LiquidMirror.js	2026-12-07 20:20:25.511487132 +0000
-@@ -0,0 +1,573 @@
++++ b/src/core/sceneObjs/mirror/LiquidMirror.js	2026-12-08 06:11:13.762051149 +0000
+@@ -0,0 +1,614 @@
 +/*
 + * Copyright 2024 The Ray Optics Simulation authors and contributors
 + *
@@ -107,11 +115,15 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 + *    light (default: 2.8 % for 5k silicone oil, which is the Fresnel reflectance of n = 1.40) -> the *ghost image*,
 + *    focusing at `f_ghost = g / (2 omega^2)` (a pure mirror);
 + *  - a reflective vinyl layer, which reflects most of the light (default: 85 % chrome vinyl) -> the *master image*.
++ *  - a reflective vinyl (mylar) layer, which reflects most of the light (default: 85 % chrome vinyl) -> the *master image*.
 + *    Its geometry is selected by `vinylMode`:
-+ *      - `flatBase`: the vinyl is flat on the bottom of the dish and the light is refracted into the oil (index `n`),
-+ *        reflected by the flat vinyl, and refracted back out (real Snell's law ray tracing). Oil that is thicker at the
-+ *        rim than at the center is a diverging (plano-concave) lens, and the double pass gives a *virtual* focus of
-+ *        magnitude `g / (2 (n - 1) omega^2)` below the dish (2.5 x the ghost focal length for n = 1.40).
++ *      - `underOil`: the vinyl lies under the oil, `filmDepth` below the vertex of the oil surface, and its shape is a
++ *        paraboloid whose curvature is `vinylCurvature` times the curvature of the oil surface (0 = flat sheet,
++ *        1 = same curvature as the oil). The light is refracted into the oil (index `n`), reflected by the vinyl,
++ *        and refracted back out (real Snell's law ray tracing). In the thin-oil limit the master focal length is
++ *        `f_master = f_ghost / (n * kappa - (n - 1))` with `f_ghost = g / (2 omega^2)`: a flat sheet (kappa = 0) gives a
++ *        *virtual* focus of magnitude `g / (2 (n - 1) omega^2)`, kappa = (n - 1) / n gives parallel exit rays and
++ *        kappa = 4/7 for n = 1.40 gives a real focus at `g / (2 (n - 1) omega^2)`.
 + *      - `floating`: the vinyl floats on the oil and follows the paraboloid (a pure mirror, `f = g / (2 omega^2)`),
 + *        lying `filmDepth` below the oil surface.
 + * The rest of the light is absorbed. Fresnel losses at the refractions are not modelled separately.
@@ -125,8 +137,10 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 + * @property {number} diameter - The physical diameter of the dish (distance p1-p2) in meters. Sets the scale.
 + * @property {number} gravity - The gravitational acceleration in m/s^2.
 + * @property {string} liquid - The liquid preset key (see `LiquidMirror.LIQUIDS`).
-+ * @property {string} vinylMode - `flatBase` (vinyl flat on the dish bottom, light refracts through the oil) or `floating` (vinyl follows the oil surface).
-+ * @property {number} filmDepth - Oil depth at the center of the dish above the flat vinyl (`flatBase`), or the depth of the vinyl below the oil surface (`floating`), in meters.
++ * @property {string} vinylMode - `underOil` (vinyl under the oil, light refracts through the oil) or `floating` (vinyl follows the oil surface).
++ * @property {string} vinylShape - Shape of the vinyl sheet when `vinylMode` is `underOil`: `flat` (plano-concave oil lens) or `concave` (concavo-concave oil lens, curvature set by `vinylCurvature`).
++ * @property {number} vinylCurvature - Curvature of a concave vinyl sheet as a fraction of the curvature of the oil surface (0 = flat, 1 = same as the oil). Used when `vinylMode` is `underOil` and `vinylShape` is `concave`.
++ * @property {number} filmDepth - Oil depth at the center of the dish above the vinyl (`underOil`), or the depth of the vinyl below the oil surface (`floating`), in meters.
 + * @property {number} vinylReflectivity - The reflectivity of the vinyl layer (0 to 1).
 + * @property {boolean} vinylBehindOil - If true, the vinyl only receives the light that was not reflected by the oil surface.
 + * @property {boolean} filter - Whether it is a dichroic mirror.
@@ -155,7 +169,9 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +    diameter: 1,
 +    gravity: 9.81,
 +    liquid: 'siliconeOil5k',
-+    vinylMode: 'flatBase',
++    vinylMode: 'underOil',
++    vinylShape: 'concave',
++    vinylCurvature: 4 / 7,
 +    filmDepth: 0.003,
 +    vinylReflectivity: 0.85,
 +    vinylBehindOil: false,
@@ -181,9 +197,14 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +      { key: 'gravity', type: 'number', label: i18next.t('simulator:sceneObjs.LiquidMirror.gravity') + ' (m/s\u00B2)' },
 +      { key: 'liquid', type: 'dropdown', label: i18next.t('simulator:sceneObjs.LiquidMirror.liquid'), options: liquidOptions },
 +      { key: 'vinylMode', type: 'dropdown', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylMode'), options: {
-+        flatBase: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.flatBase'),
++        underOil: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.underOil'),
 +        floating: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.floating'),
 +      } },
++      { key: 'vinylShape', type: 'dropdown', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShape'), options: {
++        flat: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapes.flat'),
++        concave: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapes.concave'),
++      } },
++      { key: 'vinylCurvature', type: 'number', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylCurvature') },
 +      { key: 'filmDepth', type: 'number', label: i18next.t('simulator:sceneObjs.LiquidMirror.filmDepth') + ' (m)' },
 +      { key: 'vinylReflectivity', type: 'number', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylReflectivity') },
 +      { key: 'vinylBehindOil', type: 'boolean', label: i18next.t('simulator:sceneObjs.LiquidMirror.vinylBehindOil') },
@@ -198,6 +219,16 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +  getOilReflectivity() {
 +    const liquid = LiquidMirror.LIQUIDS[this.liquid] || LiquidMirror.LIQUIDS[LiquidMirror.DEFAULT_LIQUID];
 +    return liquid.reflectivity;
++  }
++
++  /**
++   * The curvature of the vinyl sheet as a fraction of the curvature of the oil surface (kappa).
++   * 1 if the vinyl floats on the oil (it follows the surface), 0 for a flat sheet, otherwise `vinylCurvature`.
++   */
++  getVinylKappa() {
++    if (this.vinylMode === 'floating') return 1;
++    if (this.vinylShape === 'flat') return 0;
++    return Math.min(1, Math.max(0, this.vinylCurvature));
 +  }
 +
 +  /** @returns {number} The refractive index of the selected liquid. */
@@ -269,10 +300,11 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +
 +  /**
 +   * Smallest t > tMin where the local ray (px,py)+t(vx,vy) meets `y = a x^2 + c` within the dish (|x| <= x0).
++   * `a` defaults to the curvature of the oil surface.
 +   * @returns {number|null}
 +   */
-+  intersectLocal(frame, px, py, vx, vy, c, tMin) {
-+    const a = frame.a;
++  intersectLocal(frame, px, py, vx, vy, c, tMin, aCoef) {
++    const a = aCoef === undefined ? frame.a : aCoef;
 +    const A = a * vx * vx;
 +    const B = 2 * a * px * vx - vy;
 +    const C = a * px * px + c - py;
@@ -297,8 +329,8 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +  }
 +
 +  /** Reflect a local direction (vx,vy) on the parabola at local abscissa x. */
-+  reflectLocal(frame, x, vx, vy) {
-+    const nx = -2 * frame.a * x;
++  reflectLocal(frame, x, vx, vy, aCoef) {
++    const nx = -2 * (aCoef === undefined ? frame.a : aCoef) * x;
 +    const ny = 1;
 +    const nl = Math.sqrt(nx * nx + ny * ny);
 +    const unx = nx / nl;
@@ -334,7 +366,7 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +   */
 +  traceMaster(frame, px, py, vx, vy, tMin) {
 +    if (this.vinylMode === 'floating') {
-+      // The vinyl follows the paraboloid, `depth` below the surface: a pure mirror.
++      // The vinyl floats on the oil and follows the paraboloid, `depth` below the surface: a pure mirror.
 +      const tv = this.intersectLocal(frame, px, py, vx, vy, -frame.depth, tMin);
 +      if (tv === null) return null;
 +      const xv = px + tv * vx;
@@ -345,24 +377,24 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +      return { x: xv + te * r.x, y: yv + te * r.y, dx: r.x, dy: r.y };
 +    }
 +
-+    // flatBase: refract into the oil, reflect on the flat vinyl at y = -depth, refract back out.
++    // underOil: refract into the oil, reflect on the vinyl y = kappa a x^2 - depth, refract back out.
 +    const n = this.getOilIndex();
++    const av = frame.a * this.getVinylKappa();
 +    const nu = this.surfaceNormalUp(frame, px);
 +    if (vx * nu.x + vy * nu.y >= 0) return null; // coming from below the surface
 +    const t = this.refractLocal(vx, vy, nu.x, nu.y, 1 / n);
-+    if (!t || !(t.y < 0)) return null;
-+    const s = (-frame.depth - py) / t.y;
-+    if (!(s > 0)) return null;
-+    const xv = px + s * t.x;
-+    if (Math.abs(xv) > frame.x0 + 1e-9) return null; // hits the dish wall
-+    const rx = t.x;
-+    const ry = -t.y; // flat mirror
-+    const te = this.intersectLocal(frame, xv, -frame.depth, rx, ry, 0, tMin);
++    if (!t) return null;
++    const sv = this.intersectLocal(frame, px, py, t.x, t.y, -frame.depth, tMin, av);
++    if (sv === null) return null; // hits the dish wall
++    const xv = px + sv * t.x;
++    const yv = py + sv * t.y;
++    const r = this.reflectLocal(frame, xv, t.x, t.y, av);
++    const te = this.intersectLocal(frame, xv, yv, r.x, r.y, 0, tMin);
 +    if (te === null) return null;
-+    const ex = xv + te * rx;
-+    const ey = -frame.depth + te * ry;
++    const ex = xv + te * r.x;
++    const ey = yv + te * r.y;
 +    const nuE = this.surfaceNormalUp(frame, ex);
-+    const out = this.refractLocal(rx, ry, -nuE.x, -nuE.y, n);
++    const out = this.refractLocal(r.x, r.y, -nuE.x, -nuE.y, n);
 +    if (!out) return null; // total internal reflection: treated as lost
 +    return { x: ex, y: ey, dx: out.x, dy: out.y };
 +  }
@@ -483,11 +515,25 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +    }, null, true);
 +
 +    objBar.createDropdown(i18next.t('simulator:sceneObjs.LiquidMirror.vinylMode'), this.vinylMode, {
-+      flatBase: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.flatBase'),
++      underOil: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.underOil'),
 +      floating: i18next.t('simulator:sceneObjs.LiquidMirror.vinylModes.floating'),
 +    }, function (obj, value) {
 +      obj.vinylMode = value;
 +    }, i18next.t('simulator:sceneObjs.LiquidMirror.vinylModeInfo'), true);
++
++    if (this.vinylMode !== 'floating') {
++      objBar.createDropdown(i18next.t('simulator:sceneObjs.LiquidMirror.vinylShape'), this.vinylShape, {
++        flat: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapes.flat'),
++        concave: i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapes.concave'),
++      }, function (obj, value) {
++        obj.vinylShape = value;
++      }, i18next.t('simulator:sceneObjs.LiquidMirror.vinylShapeInfo'), true);
++    }
++    if (this.vinylMode !== 'floating' && this.vinylShape !== 'flat') {
++      objBar.createNumber(i18next.t('simulator:sceneObjs.LiquidMirror.vinylCurvature'), 0, 1, 0.005, this.vinylCurvature, function (obj, value) {
++        obj.vinylCurvature = Math.min(1, Math.max(0, value));
++      }, i18next.t('simulator:sceneObjs.LiquidMirror.vinylCurvatureInfo'));
++    }
 +
 +    const fm = this.getGhostFocalLengthMeters();
 +    const mf = this.getMasterFocusMeters();
@@ -523,11 +569,12 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +  }
 +
 +  /** Sample the surface `y = a x^2 + c` as global points. */
-+  sampleCurve(frame, c, n) {
++  sampleCurve(frame, c, n, aCoef) {
++    const a = aCoef === undefined ? frame.a : aCoef;
 +    const pts = [];
 +    for (let i = 0; i <= n; i++) {
 +      const x = -frame.x0 + (2 * frame.x0 * i) / n;
-+      pts.push(this.frameToGlobal(frame, x, frame.a * x * x + c));
++      pts.push(this.frameToGlobal(frame, x, a * x * x + c));
 +    }
 +    return pts;
 +  }
@@ -546,10 +593,8 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +    const n = 200;
 +    const oilPts = this.sampleCurve(frame, 0, n);
 +    const mirrorWidth = this.scene.theme.mirror.width * ls;
-+    const flat = this.vinylMode !== 'floating';
-+    const vinylPts = flat
-+      ? [this.frameToGlobal(frame, -frame.x0, -frame.depth), this.frameToGlobal(frame, frame.x0, -frame.depth)]
-+      : this.sampleCurve(frame, -frame.depth, n);
++    const av = frame.a * this.getVinylKappa();
++    const vinylPts = this.sampleCurve(frame, -frame.depth, n, av);
 +
 +    // Oil body (translucent amber) between the free surface and the vinyl.
 +    ctx.fillStyle = 'rgba(218,165,32,0.12)';
@@ -566,7 +611,7 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +    ctx.beginPath();
 +    for (const x of [-frame.x0, frame.x0]) {
 +      const top = this.frameToGlobal(frame, x, frame.a * x * x);
-+      const bottom = this.frameToGlobal(frame, x, -frame.depth);
++      const bottom = this.frameToGlobal(frame, x, av * x * x - frame.depth);
 +      ctx.moveTo(top.x, top.y);
 +      ctx.lineTo(bottom.x, bottom.y);
 +    }
@@ -588,21 +633,25 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +    for (let i = 1; i < oilPts.length; i++) ctx.lineTo(oilPts[i].x, oilPts[i].y);
 +    ctx.stroke();
 +
++    // Focus points (magenta, as on the Parabolic mirror): filled square = ghost focus (oil surface),
++    // hollow square = master focus (vinyl; below the dish when it is virtual).
++    ctx.fillStyle = 'rgb(255,0,255)';
++    ctx.strokeStyle = 'rgb(255,0,255)';
++    ctx.lineWidth = 1 * ls;
++    if (isFinite(frame.f)) {
++      const focus = this.frameToGlobal(frame, 0, frame.f);
++      ctx.fillRect(focus.x - 1.5 * ls, focus.y - 1.5 * ls, 3 * ls, 3 * ls);
++    }
++    const mf = this.getMasterFocusMeters(frame);
++    if (mf !== null && Math.abs(mf * frame.pxPerM) < 20 * frame.D) {
++      const mp = this.frameToGlobal(frame, 0, mf * frame.pxPerM);
++      ctx.strokeRect(mp.x - 2 * ls, mp.y - 2 * ls, 4 * ls, 4 * ls);
++    }
++
 +    if (isHovered) {
-+      // Vertex (magenta); ghost focus (amber) and master focus (grey, if within a reasonable range); rim points in red.
++      // Vertex (magenta) and rim points (red).
 +      ctx.fillStyle = 'rgb(255,0,255)';
 +      ctx.fillRect(frame.vertex.x - 1.5 * ls, frame.vertex.y - 1.5 * ls, 3 * ls, 3 * ls);
-+      if (isFinite(frame.f)) {
-+        const focus = this.frameToGlobal(frame, 0, frame.f);
-+        ctx.fillStyle = 'rgb(218,165,32)';
-+        ctx.fillRect(focus.x - 2 * ls, focus.y - 2 * ls, 4 * ls, 4 * ls);
-+      }
-+      const mf = this.getMasterFocusMeters(frame);
-+      if (mf !== null && Math.abs(mf * frame.pxPerM) < 20 * frame.D) {
-+        const mp = this.frameToGlobal(frame, 0, mf * frame.pxPerM);
-+        ctx.fillStyle = 'rgb(200,200,200)';
-+        ctx.fillRect(mp.x - 2 * ls, mp.y - 2 * ls, 4 * ls, 4 * ls);
-+      }
 +      ctx.fillStyle = 'rgb(255,0,0)';
 +      ctx.fillRect(this.p1.x - 1.5 * ls, this.p1.y - 1.5 * ls, 3 * ls, 3 * ls);
 +      ctx.fillRect(this.p2.x - 1.5 * ls, this.p2.y - 1.5 * ls, 3 * ls, 3 * ls);
@@ -640,8 +689,8 @@ diff -ruN a/src/core/sceneObjs/mirror/LiquidMirror.js b/src/core/sceneObjs/mirro
 +
 +export default LiquidMirror;
 diff -ruN a/src/core/sceneObjs.js b/src/core/sceneObjs.js
---- a/src/core/sceneObjs.js	2026-12-07 20:20:25.490960662 +0000
-+++ b/src/core/sceneObjs.js	2026-12-07 20:20:25.510806403 +0000
+--- a/src/core/sceneObjs.js	2026-12-08 06:11:13.538951372 +0000
++++ b/src/core/sceneObjs.js	2026-12-08 06:11:13.757268026 +0000
 @@ -34,6 +34,7 @@
  export const ArcMirror = require('./sceneObjs/mirror/ArcMirror.js').default;
  export const ConcaveDiffractionGrating = require('./sceneObjs/mirror/ConcaveDiffractionGrating.js').default;
@@ -652,7 +701,7 @@ diff -ruN a/src/core/sceneObjs.js b/src/core/sceneObjs.js
  export const CurveMirror = require('./sceneObjs/mirror/CurveMirror.js').default;
 diff -ruN a/src/img/LiquidMirror.svg b/src/img/LiquidMirror.svg
 --- a/src/img/LiquidMirror.svg	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/img/LiquidMirror.svg	2026-12-07 20:20:25.515464517 +0000
++++ b/src/img/LiquidMirror.svg	2026-12-08 06:11:13.773552183 +0000
 @@ -0,0 +1,10 @@
 +<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120" viewBox="0 0 200 120">
 +  <rect width="200" height="120" fill="#000"/>

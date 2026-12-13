@@ -258,12 +258,14 @@
       "liquid": "Liquid",
       "vinylMode": "Vinyl",
       "vinylModes": {
-        "flatBase": "Flat base under oil",
-        "floating": "Floating on oil"
+        "underOil": "Under the oil (light refracts)",
+        "floating": "Floating on the oil"
       },
-      "vinylModeInfo": "Flat base: the vinyl lies flat on the bottom of the dish and the light is refracted through the oil, which gives the master image a virtual focus of magnitude g / (2(n\u22121)\u03C9\u00B2). Floating: the vinyl follows the oil surface and acts as a pure mirror.",
+      "vinylModeInfo": "Under the oil: the vinyl sheet lies below the oil and the light is refracted through the oil before and after reflecting. Floating: the vinyl follows the oil surface and acts as a pure mirror.",
+      "vinylCurvature": "Vinyl curvature",
+      "vinylCurvatureInfo": "Curvature of the reflective sheet as a fraction of the curvature of the oil surface: 0 is flat, 1 is the same as the oil. A flat sheet makes the master image diverge (virtual focus); about 0.29 makes the master rays parallel; about 0.57 gives a real master focus 2.5 times farther than the ghost focus (for n = 1.40).",
       "filmDepth": "Oil depth",
-      "filmDepthInfo": "Flat base: the oil depth at the center of the dish, above the vinyl. Floating: how far the vinyl lies below the oil surface. In meters.",
+      "filmDepthInfo": "Under the oil: the oil depth at the center of the dish, above the vinyl. Floating: how far the vinyl lies below the oil surface. In meters.",
       "vinylReflectivity": "Vinyl reflectivity",
       "vinylBehindOil": "Vinyl sees only light not reflected by oil",
       "vinylBehindOilInfo": "If off, the vinyl reflects the stated fraction of the incident light. If on, it reflects that fraction of the light that passed the oil surface.",

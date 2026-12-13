@@ -1,0 +1,25 @@
+{
+  "version": 5,
+  "name": "Liquid mirror telescope demo",
+  "objs": [
+    {
+      "type": "Beam",
+      "p1": { "x": 690, "y": 40 },
+      "p2": { "x": 310, "y": 40 },
+      "brightness": 0.5
+    },
+    {
+      "type": "LiquidMirror",
+      "p1": { "x": 300, "y": 560 },
+      "p2": { "x": 700, "y": 560 },
+      "rpm": 30,
+      "diameter": 1
+    }
+  ],
+  "width": 1000,
+  "height": 700,
+  "rayModeDensity": 0.3,
+  "lengthScale": 1,
+  "origin": { "x": 0, "y": 0 },
+  "scale": 1
+}
